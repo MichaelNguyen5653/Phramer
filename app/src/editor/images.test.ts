@@ -157,6 +157,28 @@ describe("the images of one window", () => {
     expect(names(set)).toEqual(["c", "a", "b"]);
   });
 
+  it("moves an image to any place (a filmstrip drag); the shown image stays shown", () => {
+    const set = abc();
+    set.show(0);
+    const shown = set.current;
+    // The shown image moves into the middle
+    expect(set.moveTo(0, 1)).toBe(true);
+    expect(names(set)).toEqual(["b", "a", "c"]);
+    expect(set.current).toBe(shown);
+    expect(set.position).toBe(1);
+    // Another image moves past it: it keeps showing, at its new place
+    expect(set.moveTo(2, 0)).toBe(true);
+    expect(names(set)).toEqual(["c", "b", "a"]);
+    expect(set.current).toBe(shown);
+    expect(set.position).toBe(2);
+    // Same place, or out of range: nothing changes
+    expect(set.moveTo(1, 1)).toBe(false);
+    expect(set.moveTo(-1, 0)).toBe(false);
+    expect(set.moveTo(0, 3)).toBe(false);
+    expect(set.moveTo(3, 0)).toBe(false);
+    expect(names(set)).toEqual(["c", "b", "a"]);
+  });
+
   it("keeps each image's own history and unsaved state through a move", () => {
     const set = abc();
     draw(set.current.doc);

@@ -146,17 +146,20 @@ export class ImageSet<D extends Doc> {
 
   /** Moves the image at `index` to the front of the strip. */
   moveToFront(index: number): boolean {
-    return this.move(index, 0);
+    return this.moveTo(index, 0);
   }
 
   /** Moves the image at `index` to the end of the strip. */
   moveToEnd(index: number): boolean {
-    return this.move(index, this.pages.length - 1);
+    return this.moveTo(index, this.pages.length - 1);
   }
 
-  /** The image shown stays shown, wherever it ends up. */
-  private move(from: number, to: number): boolean {
-    if (from < 0 || from >= this.pages.length || from === to) return false;
+  /** Moves the image at `from` so it ends up at `to` (a filmstrip drag).
+   * The image shown stays shown, wherever it ends up. False when nothing
+   * moved. */
+  moveTo(from: number, to: number): boolean {
+    const count = this.pages.length;
+    if (from < 0 || from >= count || to < 0 || to >= count || from === to) return false;
     const shown = this.current;
     const [page] = this.pages.splice(from, 1);
     this.pages.splice(to, 0, page);

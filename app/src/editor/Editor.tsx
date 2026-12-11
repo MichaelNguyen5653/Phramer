@@ -1248,6 +1248,7 @@ export function Editor({ engine, image, settings, backend, onReady }: EditorProp
         onRename={(index, typed) => images.rename(index, typed)}
         onMoveToFront={(index) => images.moveToFront(index)}
         onMoveToEnd={(index) => images.moveToEnd(index)}
+        onMove={(from, to) => images.moveTo(from, to)}
         onConvert={(index, format) => images.setFormat(index, format)}
       />
 
