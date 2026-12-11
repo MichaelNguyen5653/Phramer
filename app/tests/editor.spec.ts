@@ -599,6 +599,95 @@ test("the image menu: rename, move to front and to end, by pointer and keys", as
   ]);
 });
 
+test("the filmstrip: a thumbnail dragged to another place moves the image", async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    window.__addImage(1);
+    window.__addImage(2);
+  });
+  await page.getByTestId("thumb-1").click();
+  await expect(page.getByTestId("thumb-1")).toHaveAttribute("aria-current", "true");
+  const before = ["2026-11-14_09-05.png", "2026-11-14_09-06.png", "2026-11-14_09-07.png"];
+  expect(await stripNames(page)).toEqual(before);
+
+  const middle = async (testId: string) => {
+    const box = (await page.getByTestId(testId).boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const from = await middle("thumb-1");
+  const last = await middle("thumb-3");
+
+  // A press that barely moves is a click, not a drag
+  await page.getByTestId("thumb-2").hover();
+  await page.mouse.down();
+  await page.mouse.move((await middle("thumb-2")).x + 3, from.y);
+  await page.mouse.up();
+  await expect(page.getByTestId("thumb-2")).toHaveAttribute("aria-current", "true");
+  expect(await stripNames(page)).toEqual(before);
+  await page.getByTestId("thumb-1").click();
+
+  // A press let go of off the thumbnail is over: coming back drags nothing
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 2, from.y - 200, { steps: 4 });
+  await page.mouse.up();
+  await page.mouse.move(from.x + 30, from.y, { steps: 4 });
+  await expect(page.locator(".thumbs li.dragging")).toHaveCount(0);
+
+  // Esc mid-drag: cancelled, nothing moves, the shown image stays
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(last.x + 40, last.y, { steps: 8 });
+  await expect(page.locator(".thumbs li.drop-after")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".thumbs li.drop-after")).toHaveCount(0);
+  await page.mouse.up();
+  expect(await stripNames(page)).toEqual(before);
+  await expect(page.getByTestId("thumb-1")).toHaveAttribute("aria-current", "true");
+  await expect(page.getByTestId("filmstrip")).toBeVisible();
+
+  // Dragged past the last image: it goes to the end and stays shown
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(last.x + 40, last.y, { steps: 8 });
+  await expect(page.locator(".thumbs li.dragging")).toHaveCount(1);
+  await page.mouse.up();
+  expect(await stripNames(page)).toEqual(["2026-11-14_09-06.png", "2026-11-14_09-07.png", "2026-11-14_09-05.png"]);
+  await expect(page.getByTestId("thumb-3")).toHaveAttribute("aria-current", "true");
+  await expect(page.getByTestId("position")).toHaveText("Image 3 of 3");
+  await expect(page.locator(".thumbs li.dragging")).toHaveCount(0);
+
+  // Dragged into the middle: between the other two
+  const now = await middle("thumb-3");
+  const gap = await middle("thumb-2");
+  await page.mouse.move(now.x, now.y);
+  await page.mouse.down();
+  await page.mouse.move(gap.x - 20, gap.y, { steps: 8 });
+  await expect(page.locator(".thumbs li.drop-before")).toHaveCount(1);
+  await page.mouse.up();
+  expect(await stripNames(page)).toEqual(["2026-11-14_09-06.png", "2026-11-14_09-05.png", "2026-11-14_09-07.png"]);
+  await expect(page.getByTestId("thumb-2")).toHaveAttribute("aria-current", "true");
+
+  // Before the first image: the bar is inside the strip, not cut off by it
+  const third = await middle("thumb-3");
+  const first = await middle("thumb-1");
+  await page.mouse.move(third.x, third.y);
+  await page.mouse.down();
+  await page.mouse.move(first.x - 30, first.y, { steps: 8 });
+  const bar = await page.locator(".thumbs li.drop-before").evaluate((li) => ({
+    left: li.getBoundingClientRect().left + parseFloat(getComputedStyle(li, "::before").left),
+    strip: li.parentElement!.getBoundingClientRect().left,
+  }));
+  expect(bar.left).toBeGreaterThanOrEqual(bar.strip);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+
+  // After a drag the keys still show an image
+  await page.getByTestId("thumb-3").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("thumb-3")).toHaveAttribute("aria-current", "true");
+});
+
 test("Convert to…: the current format is marked, a pick converts, and Save writes it", async ({ page }) => {
   await open(page);
   await page.evaluate(() => window.__addImage(1));

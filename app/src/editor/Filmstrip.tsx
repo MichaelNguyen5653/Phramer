@@ -2,9 +2,20 @@
 // numbered from 1, marked when not saved) with its file name under it, and
 // what acts on the set: Save All and Remove Image. A double-click on a name
 // edits it in place; a right-click on an image opens its menu (Rename, Move
-// to front, Move to end, Convert to…).
+// to front, Move to end, Convert to…). Dragging a thumbnail sideways moves
+// the image to another place in the strip. Pointer events, not HTML5 drag
+// and drop: Tauri's file-drop handler on Windows keeps the webview from
+// seeing HTML5 drags.
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { FORMATS, FORMATS_HINT, formatOf, type Format } from "../formats";
 import { FORBIDDEN_HINT, fileName, hasForbidden, parseName, withoutForbidden, type Doc, type Page } from "./images";
 import { Icon } from "./Icon";
@@ -23,11 +34,28 @@ export interface FilmstripProps<D extends Doc> {
   onRename(index: number, typed: string): void;
   onMoveToFront(index: number): void;
   onMoveToEnd(index: number): void;
+  /** A drag: the image at `from` ends up at `to`. */
+  onMove(from: number, to: number): void;
   onConvert(index: number, format: Format): void;
 }
 
 /** How long the hint about a refused character stays. */
 const HINT_MS = 2500;
+/** How far the pointer moves sideways before a press becomes a drag. */
+const DRAG_PX = 5;
+/** Near this close to an end of the strip, a drag scrolls it. */
+const EDGE_PX = 32;
+/** How far it scrolls per pointer move there. */
+const SCROLL_PX = 16;
+
+/** A press on a thumbnail, and once it moved far enough, a drag. */
+interface Press {
+  pointerId: number;
+  id: number;
+  startX: number;
+  /** The gap it would land in (0 = before the first image), once dragging. */
+  gap: number | null;
+}
 /** The menu's Convert to… items: `convert-<format>`. */
 const CONVERT = "convert-";
 
@@ -39,6 +67,84 @@ export function Filmstrip<D extends Doc>(props: FilmstripProps<D>) {
   const thumbs = useRef(new Map<number, HTMLButtonElement>());
   /** The image whose thumbnail takes the focus once the strip has drawn. */
   const refocus = useRef<number | null>(null);
+  const strip = useRef<HTMLOListElement>(null);
+  const press = useRef<Press | null>(null);
+  /** What the strip draws of a drag: the image dragged (by id) and the gap. */
+  const [drag, setDrag] = useState<{ id: number; gap: number } | null>(null);
+  /** A drag just ended: the click that follows does not show the image. */
+  const dragged = useRef(false);
+
+  const endDrag = useCallback(() => {
+    press.current = null;
+    setDrag(null);
+  }, []);
+
+  // Esc while dragging: the drag is cancelled, and the editor does not see it
+  const dragging = drag !== null;
+  useEffect(() => {
+    if (!dragging) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      dragged.current = true;
+      endDrag();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [dragging, endDrag]);
+
+  /** The gap under `x`: how many thumbnails have their middle left of it. */
+  const gapAt = (x: number) =>
+    pages.filter((page) => {
+      const box = thumbs.current.get(page.id)?.getBoundingClientRect();
+      return box !== undefined && box.left + box.width / 2 < x;
+    }).length;
+
+  const onPointerDown = (event: ReactPointerEvent<HTMLButtonElement>, page: Page<D>) => {
+    if (event.button !== 0 || pages.length < 2) return;
+    dragged.current = false;
+    press.current = { pointerId: event.pointerId, id: page.id, startX: event.clientX, gap: null };
+  };
+
+  const onPointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const held = press.current;
+    if (!held || held.pointerId !== event.pointerId) return;
+    // Released off the thumbnail before it became a drag: the press is over
+    if ((event.buttons & 1) === 0) {
+      endDrag();
+      return;
+    }
+    if (held.gap === null) {
+      if (Math.abs(event.clientX - held.startX) <= DRAG_PX) return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+    // Near an end of the strip: it scrolls that way
+    const list = strip.current;
+    if (list) {
+      const box = list.getBoundingClientRect();
+      if (event.clientX < box.left + EDGE_PX) list.scrollLeft -= SCROLL_PX;
+      else if (event.clientX > box.right - EDGE_PX) list.scrollLeft += SCROLL_PX;
+    }
+    held.gap = gapAt(event.clientX);
+    setDrag({ id: held.id, gap: held.gap });
+  };
+
+  const onPointerUp = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const held = press.current;
+    if (!held || held.pointerId !== event.pointerId) return;
+    endDrag();
+    if (held.gap === null) return;
+    dragged.current = true;
+    // Where the image is now: the strip can change under a drag
+    const from = pages.findIndex((page) => page.id === held.id);
+    if (from < 0) return;
+    // A gap after the image counts one less once it is taken out
+    const to = held.gap > from ? held.gap - 1 : held.gap;
+    if (to === from) return;
+    refocus.current = held.id;
+    props.onMove(from, to);
+  };
 
   useLayoutEffect(() => {
     if (refocus.current === null) return;
@@ -89,6 +195,7 @@ export function Filmstrip<D extends Doc>(props: FilmstripProps<D>) {
     if (format) props.onConvert(index, format);
   };
 
+  const dragFrom = drag ? pages.findIndex((page) => page.id === drag.id) : -1;
   const menuIndex = menu ? pages.findIndex((page) => page.id === menu.id) : -1;
   const menuFormat = pages[menuIndex]?.format;
   const items: MenuItem[] = [
@@ -130,12 +237,23 @@ export function Filmstrip<D extends Doc>(props: FilmstripProps<D>) {
           Remove Image
         </button>
       </div>
-      <ol className="thumbs">
+      <ol className="thumbs" ref={strip}>
         {pages.map((page, index) => {
           const unsaved = page.doc.dirty;
           const file = fileName(page);
+          // The bar marks the gap the image would land in; none where it is
+          const moves = drag !== null && drag.gap !== dragFrom && drag.gap !== dragFrom + 1;
+          const classes = [
+            dragFrom === index && "dragging",
+            moves && drag.gap === index && "drop-before",
+            moves && drag.gap === pages.length && index === pages.length - 1 && "drop-after",
+          ].filter(Boolean);
           return (
-            <li key={page.id} onContextMenu={(event) => openMenu(event, page)}>
+            <li
+              key={page.id}
+              className={classes.length > 0 ? classes.join(" ") : undefined}
+              onContextMenu={(event) => openMenu(event, page)}
+            >
               <button
                 ref={(button) => {
                   if (button) thumbs.current.set(page.id, button);
@@ -147,7 +265,18 @@ export function Filmstrip<D extends Doc>(props: FilmstripProps<D>) {
                 aria-label={`Image ${index + 1}, ${file}${unsaved ? ", not saved" : ""}`}
                 title={`Image ${index + 1}${unsaved ? " (not saved)" : ""}`}
                 data-testid={`thumb-${index + 1}`}
-                onClick={() => props.onShow(index)}
+                onPointerDown={(event) => onPointerDown(event, page)}
+                onPointerMove={onPointerMove}
+                onPointerUp={onPointerUp}
+                onPointerCancel={endDrag}
+                onClick={(event) => {
+                  // The click a drag ends with; one from the keys (detail 0)
+                  // is never that
+                  const afterDrag = dragged.current && event.detail !== 0;
+                  dragged.current = false;
+                  if (afterDrag) return;
+                  props.onShow(index);
+                }}
               >
                 {page.thumbnail && <img src={page.thumbnail} alt="" draggable={false} />}
                 <span className="thumb-number">{index + 1}</span>
