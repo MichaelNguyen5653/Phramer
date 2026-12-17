@@ -117,7 +117,7 @@ export const backend = {
   },
   /** `number`: the image's place in Save All's folder. `name`: what Save,
    * Save As and Save All call the file, without its extension; `format`:
-   * what they write it as (its extension). */
+   * what they and Copy as File write it as (its extension). */
   exportImage(action: ExportAction, image: Rendered, number?: number, name?: string, format?: string): Promise<Notice[]> {
     const body = new Uint8Array(image.rgba.buffer, image.rgba.byteOffset, image.rgba.byteLength);
     const headers: Record<string, string> = { "x-action": action, "x-width": String(image.width), "x-height": String(image.height) };

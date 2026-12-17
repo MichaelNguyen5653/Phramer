@@ -1122,7 +1122,7 @@ fn percent_decode(text: &str) -> Option<String> {
 /// where the action says. The body is straight RGBA8; headers
 /// `x-action`, `x-width` and `x-height` describe it, `x-name` is what
 /// Save, Save As and Save All call the file and `x-format` (an extension)
-/// what they write it as. Copy and Copy as File keep the settings' format.
+/// what they and Copy as File write it as. Copy keeps the settings' format.
 #[tauri::command]
 pub(crate) async fn editor_export<R: Runtime>(
     app: AppHandle<R>,
@@ -1171,7 +1171,7 @@ pub(crate) async fn editor_export<R: Runtime>(
             geometry,
             ExportAction::CopyFile,
             Tasks::default(),
-            (None, None),
+            (None, format),
         ),
         "save" => export(
             &settings,

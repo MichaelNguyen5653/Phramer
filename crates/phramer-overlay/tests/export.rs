@@ -515,6 +515,32 @@ fn copy_as_file_saves_then_hands_over_the_file() {
     );
 }
 
+/// The editor's per-image format, over the save extension.
+#[test]
+fn copy_as_file_writes_the_format_asked_for() {
+    let folder = TempDir::new("copyfileformat");
+    let settings = settings_saving_to(&folder.0);
+    let mut handoff = Recorded::default();
+    let image = image(3, 3);
+    let mut context = ExportContext {
+        settings: &settings,
+        time: &Fixed,
+        handoff: &mut handoff,
+        name: None,
+        format: Some(ImageFormat::Jpeg),
+    };
+    export(
+        &image,
+        PhysicalRect::new(0, 0, 3, 3),
+        ExportAction::CopyFile,
+        &CaptureTasks::default(),
+        &mut context,
+    );
+    let saved = folder.0.join("2026-11-11_20-26.jpg");
+    assert_eq!(handoff.files, std::slice::from_ref(&saved));
+    assert_eq!(jpeg_size(&saved), (3, 3));
+}
+
 #[test]
 fn accept_runs_the_request_tasks() {
     let folder = TempDir::new("accept");
