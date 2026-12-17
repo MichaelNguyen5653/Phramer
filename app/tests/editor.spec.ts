@@ -718,14 +718,16 @@ test("Convert to…: the current format is marked, a pick converts, and Save wri
   await expect(page.getByTestId("menu-convert-png")).toBeEnabled();
   await page.keyboard.press("Escape");
 
-  // Save and Save All write each image in its own format; Copy keeps the
-  // settings' format
+  // Save, Copy as File and Save All write each image in its own format;
+  // Copy keeps the settings' format
   await page.keyboard.press("Control+s");
+  await page.keyboard.press("Control+Shift+c");
   await page.keyboard.press("Control+c");
   await page.getByTestId("save-all").click();
-  await expect.poll(async () => (await exportHeaders(page)).length).toBe(4);
+  await expect.poll(async () => (await exportHeaders(page)).length).toBe(5);
   expect((await exportHeaders(page)).map((headers) => [headers["x-action"], headers["x-format"]])).toEqual([
     ["save", "pdf"],
+    ["copy_file", "pdf"],
     ["copy", undefined],
     ["save_all", "pdf"],
     ["save_all", "png"],

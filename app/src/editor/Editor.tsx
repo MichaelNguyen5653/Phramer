@@ -507,11 +507,11 @@ export function Editor({ engine, image, settings, backend, onReady }: EditorProp
   const exportAs = useCallback(
     async (action: ExportAction) => {
       const image = controller.flatten(workspace);
-      // Saved under the image's own name and in its own format; Copy and
-      // Copy as File keep the settings' format
+      // Saved under the image's own name and in its own format; Copy as
+      // File takes the format only, Copy keeps the settings' format
       const saving = action === "save" || action === "save_as";
       const name = saving ? images.current.name : undefined;
-      const format = saving ? images.current.format : undefined;
+      const format = saving || action === "copy_file" ? images.current.format : undefined;
       try {
         const result = await backend.exportImage(action, image, undefined, name, format);
         notify(result);
